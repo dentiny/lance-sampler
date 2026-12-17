@@ -3053,11 +3053,23 @@ dependencies = [
  "anyhow",
  "arrow-array",
  "arrow-schema",
- "clap",
  "datafusion-physical-plan",
  "futures",
  "lance",
  "rand 0.9.5",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "lance-sampler-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arrow-array",
+ "clap",
+ "lance",
+ "lance-sampler",
  "tempfile",
  "tokio",
 ]

@@ -1,0 +1,23 @@
+[package]
+name = "lance-sampler-cli"
+description = "Sample rows from a Lance snapshot into a new local dataset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[[bin]]
+name = "lance-sampler"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap = { version = "4", features = ["derive"] }
+lance.workspace = true
+lance-sampler = { path = "..", version = "0.1.0" }
+tokio.workspace = true
+
+[dev-dependencies]
+arrow-array.workspace = true
+tempfile.workspace = true

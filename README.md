@@ -2,14 +2,16 @@
 
 Create a new local Lance dataset from a uniform random sample without replacement.
 
-Build with a recent stable Rust toolchain, a C/C++ compiler, and `protoc` on PATH.
+## CLI
+
+Install with a recent stable Rust toolchain, a C/C++ compiler, and `protoc` on PATH.
 
 ```sh
-cargo build --locked --release
+cargo install lance-sampler-cli --locked
 # 500 rows from the latest main snapshot
-target/release/lance-sampler source.lance sample.lance --rows 500
+lance-sampler source.lance sample.lance --rows 500
 # 1% of the visible rows at version 7 of the experiment branch
-target/release/lance-sampler source.lance subset.lance --branch experiment --version 7 --percent 1 --seed 42
+lance-sampler source.lance subset.lance --branch experiment --version 7 --percent 1 --seed 42
 ```
 
 The second path is the output dataset directory itself. An existing Lance dataset
@@ -29,4 +31,18 @@ per batch. `--sample-concurrency` limits the number of in-flight batch reads
 for wide rows. Results stay in source order. Full samples use a direct scan
 and ignore the batch concurrency limit.
 
-Run `cargo test --locked` to exercise the library and CLI against temporary Lance datasets.
+## Rust library
+
+Add the library with `cargo add lance-sampler`. In an async context, request a
+stream of record batches from the latest main snapshot with a fixed seed.
+
+```rust
+use lance_sampler::{Size, sample};
+
+let batches = sample("source.lance", None, None, Size::Rows(500), Some(42), None).await?;
+```
+
+## Development
+
+Build from source with `cargo build --workspace --release --locked`.
+Run `cargo test --workspace --locked` to exercise the library and CLI against temporary Lance datasets.
