@@ -8,7 +8,7 @@ use lance::Dataset;
 use lance_sampler::{Size, sample};
 
 async fn ids(path: &str, branch: Option<&str>, version: Option<u64>, n: usize) -> Result<Vec<i32>> {
-    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42))
+    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42), None)
         .await?
         .try_collect()
         .await?;
@@ -54,5 +54,20 @@ async fn snapshots_and_live_rows() -> Result<()> {
     );
     assert!(ids(path, Some("missing"), None, 1).await.is_err());
     assert!(ids(path, None, Some(999), 1).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_sample_spans_multiple_batches() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().to_str().unwrap();
+    Dataset::write(rows(0..50000), path, None).await?;
+    let read = |limit| sample(path, None, None, Size::Rows(40001), Some(42), limit);
+    let serial = read(Some(1)).await?.try_collect::<Vec<_>>().await?;
+    assert!(serial.len() > 1);
+    for limit in [Some(2), None] {
+        assert_eq!(read(limit).await?.try_collect::<Vec<_>>().await?, serial);
+    }
+    assert!(read(Some(0)).await.is_err());
     Ok(())
 }
