@@ -16,8 +16,9 @@ struct Args {
     /// Whole percentage from 0 to 100, rounded down to whole rows.
     #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
     percent: Option<u8>,
-    #[arg(long, default_value = "main")]
-    branch: String,
+    /// Source branch (defaults to main).
+    #[arg(long)]
+    branch: Option<String>,
     /// Snapshot number (defaults to the latest on the selected branch).
     #[arg(long)]
     version: Option<u64>,
@@ -34,7 +35,14 @@ async fn main() -> Result<()> {
         (None, Some(p)) => Size::Percent(p),
         _ => unreachable!("clap requires exactly one size"),
     };
-    let batches = sample(&args.source, &args.branch, args.version, size, args.seed).await?;
+    let batches = sample(
+        &args.source,
+        args.branch.as_deref(),
+        args.version,
+        size,
+        args.seed,
+    )
+    .await?;
     let output = InsertBuilder::new(args.destination.as_str())
         .execute_stream(batches)
         .await

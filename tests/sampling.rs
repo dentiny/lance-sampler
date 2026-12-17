@@ -7,7 +7,7 @@ use futures::TryStreamExt;
 use lance::Dataset;
 use lance_sampler::{Size, sample};
 
-async fn ids(path: &str, branch: &str, version: Option<u64>, n: usize) -> Result<Vec<i32>> {
+async fn ids(path: &str, branch: Option<&str>, version: Option<u64>, n: usize) -> Result<Vec<i32>> {
     let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42))
         .await?
         .try_collect()
@@ -35,24 +35,24 @@ async fn snapshots_and_live_rows() -> Result<()> {
     main.append(rows(100..200), None).await?;
     main.delete("id < 50").await?;
 
-    let selected = ids(path, "main", None, 120).await?;
+    let selected = ids(path, None, None, 120).await?;
     assert_eq!(selected.len(), 120);
     assert!(selected.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(selected.iter().all(|id| (50..200).contains(id)));
-    assert_eq!(selected, ids(path, "main", None, 120).await?);
+    assert_eq!(selected, ids(path, Some("main"), None, 120).await?);
     assert_eq!(
-        ids(path, "main", Some(1), 100).await?,
+        ids(path, None, Some(1), 100).await?,
         (0..100).collect::<Vec<_>>()
     );
     assert_eq!(
-        ids(path, "dev", None, 110).await?,
+        ids(path, Some("dev"), None, 110).await?,
         (0..100).chain(500..510).collect::<Vec<_>>()
     );
     assert_eq!(
-        ids(path, "dev", Some(base), 100).await?,
+        ids(path, Some("dev"), Some(base), 100).await?,
         (0..100).collect::<Vec<_>>()
     );
-    assert!(ids(path, "missing", None, 1).await.is_err());
-    assert!(ids(path, "main", Some(999), 1).await.is_err());
+    assert!(ids(path, Some("missing"), None, 1).await.is_err());
+    assert!(ids(path, None, Some(999), 1).await.is_err());
     Ok(())
 }
