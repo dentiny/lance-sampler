@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use lance::dataset::write::InsertBuilder;
-use lance_sampler::{Percent, Size, sample};
+use lance_sampler::{Size, sample};
 
 #[derive(Parser)]
 #[command(about = "Sample rows without replacement into a new Lance dataset")]
@@ -13,9 +13,9 @@ struct Args {
     /// Exact number of rows.
     #[arg(long, required_unless_present = "percent", conflicts_with = "percent")]
     rows: Option<usize>,
-    /// Percentage from 0 to 100, rounded down to whole rows.
-    #[arg(long)]
-    percent: Option<Percent>,
+    /// Whole percentage from 0 to 100, rounded down to whole rows.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=100))]
+    percent: Option<u8>,
     #[arg(long, default_value = "main")]
     branch: String,
     /// Snapshot number (defaults to the latest on the selected branch).

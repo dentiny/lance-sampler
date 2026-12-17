@@ -18,8 +18,8 @@ order, with its own version history and no copied indexes.
 
 - Omit `--branch` for `main`. Omit `--version` for the latest version of the chosen branch.
 - Choose exactly one of `--rows N` or `--percent P`. Requesting more rows than
-  the snapshot contains fails. Percentages range from 0 to 100 with up to two
-  decimal places. The row count rounds down, so 1% of 99 rows produces an empty
+  the snapshot contains fails. Percentages must be whole numbers
+  from 0 to 100. The row count rounds down, so 1% of 99 rows produces an empty
   dataset with the original schema.
 - Pass `--seed` to repeat a selection with the same build and snapshot.
 

@@ -57,6 +57,7 @@ async fn writes_new_datasets_only() -> Result<()> {
         vec!["--rows", "1", "--percent", "2"],
         vec!["--rows", "10001"],
         vec!["--percent", "101"],
+        vec!["--percent", "1.5"],
     ] {
         run(&source, &path("invalid"), &bad, false);
     }
