@@ -1,6 +1,6 @@
 //! Random sampling from one immutable Lance snapshot.
 
-use std::{str::FromStr, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use arrow_schema::{ArrowError, Schema};
@@ -9,32 +9,11 @@ use futures::stream;
 use lance::dataset::builder::DatasetBuilder;
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 
-/// A percentage stored in basis points to avoid floating-point rounding.
-#[derive(Clone, Copy, Debug)]
-pub struct Percent(u16);
-
-impl FromStr for Percent {
-    type Err = anyhow::Error;
-
-    fn from_str(input: &str) -> Result<Self> {
-        let (whole, fraction) = input.split_once('.').unwrap_or((input, ""));
-        ensure!(
-            !whole.is_empty()
-                && whole.bytes().all(|c| c.is_ascii_digit())
-                && fraction.len() <= 2
-                && fraction.bytes().all(|c| c.is_ascii_digit()),
-            "expected a percentage with at most two decimal places"
-        );
-        let points = format!("{whole}{fraction:0<2}").parse::<u16>()?;
-        ensure!(points <= 10000, "percentage must be between 0 and 100");
-        Ok(Self(points))
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Size {
     Rows(usize),
-    Percent(Percent),
+    /// Whole percentage from 0 to 100. The row count rounds down.
+    Percent(u8),
 }
 
 impl Size {
@@ -44,7 +23,10 @@ impl Size {
                 ensure!(n <= total, "requested {n} rows but snapshot has {total}");
                 Ok(n)
             }
-            Self::Percent(Percent(points)) => Ok((total as u128 * points as u128 / 10000) as usize),
+            Self::Percent(percent) => {
+                ensure!(percent <= 100, "percentage must be between 0 and 100");
+                Ok((total as u128 * u128::from(percent) / 100) as usize)
+            }
         }
     }
 }
@@ -108,20 +90,9 @@ mod tests {
     fn exact_sizes() {
         assert!(Size::Rows(3).count(2).is_err());
         assert_eq!(Size::Rows(0).count(0).unwrap(), 0);
-        for (input, total, expected) in [
-            ("1", 199, 1),
-            ("0.29", 10000, 29),
-            ("100", 13, 13),
-            ("0", 9, 0),
-            ("2.5", 200, 5),
-        ] {
-            assert_eq!(
-                Size::Percent(input.parse().unwrap()).count(total).unwrap(),
-                expected
-            );
-        }
-        for bad in ["-1", "NaN", "100.01", "0.001", ""] {
-            assert!(bad.parse::<Percent>().is_err());
-        }
+        assert_eq!(Size::Percent(1).count(199).unwrap(), 1);
+        assert_eq!(Size::Percent(0).count(9).unwrap(), 0);
+        assert_eq!(Size::Percent(100).count(usize::MAX).unwrap(), usize::MAX);
+        assert!(Size::Percent(101).count(10).is_err());
     }
 }
