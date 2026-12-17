@@ -8,7 +8,17 @@ use lance::Dataset;
 use lance_sampler::{Size, sample};
 
 async fn ids(path: &str, branch: Option<&str>, version: Option<u64>, n: usize) -> Result<Vec<i32>> {
-    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42))
+    ids_with_concurrency(path, branch, version, n, None).await
+}
+
+async fn ids_with_concurrency(
+    path: &str,
+    branch: Option<&str>,
+    version: Option<u64>,
+    n: usize,
+    concurrency: Option<usize>,
+) -> Result<Vec<i32>> {
+    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42), concurrency)
         .await?
         .try_collect()
         .await?;
@@ -54,5 +64,27 @@ async fn snapshots_and_live_rows() -> Result<()> {
     );
     assert!(ids(path, Some("missing"), None, 1).await.is_err());
     assert!(ids(path, None, Some(999), 1).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_sample_spans_multiple_batches() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().to_str().unwrap();
+    Dataset::write(rows(0..50000), path, None).await?;
+    let selected = ids(path, None, None, 40001).await?;
+    assert_eq!(selected.len(), 40001);
+    for concurrency in [1, 2] {
+        assert_eq!(
+            selected,
+            ids_with_concurrency(path, None, None, 40001, Some(concurrency)).await?
+        );
+    }
+    assert!(
+        ids_with_concurrency(path, None, None, 1, Some(0))
+            .await
+            .is_err()
+    );
+    assert!(selected.windows(2).all(|pair| pair[0] < pair[1]));
     Ok(())
 }
