@@ -32,13 +32,15 @@ impl Size {
 }
 
 /// Select distinct logical offsets, then read batches in source order.
+/// Omit the branch for main and the version for the latest snapshot on that branch.
 pub async fn sample(
     source: &str,
-    branch: &str,
+    branch: Option<&str>,
     version: Option<u64>,
     size: Size,
     seed: Option<u64>,
 ) -> Result<SendableRecordBatchStream> {
+    let branch = branch.unwrap_or("main");
     let builder = DatasetBuilder::from_uri(source);
     let builder = match (branch, version) {
         ("main", None) => builder,
