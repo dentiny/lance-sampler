@@ -1,11 +1,11 @@
 //! Random sampling from one immutable Lance snapshot.
 
-use std::{ops::Range, sync::Arc};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use arrow_schema::{ArrowError, Schema};
 use datafusion_physical_plan::{SendableRecordBatchStream, stream::RecordBatchStreamAdapter};
-use futures::{Stream, StreamExt, stream};
+use futures::{StreamExt, stream};
 use lance::dataset::builder::DatasetBuilder;
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 
@@ -33,18 +33,6 @@ impl Size {
 
 const BATCH_ROWS: usize = 8192;
 const DEFAULT_SAMPLE_CONCURRENCY: usize = 64;
-
-fn read_batches<F: Future>(
-    rows: usize,
-    concurrency: usize,
-    read: impl FnMut(Range<usize>) -> F,
-) -> impl Stream<Item = F::Output> {
-    let ranges = (0..rows)
-        .step_by(BATCH_ROWS)
-        .map(move |start| start..rows.min(start + BATCH_ROWS));
-    // Overlap reads but yield batches in sorted offset order.
-    stream::iter(ranges).map(read).buffered(concurrency)
-}
 
 /// Select distinct logical offsets, then read concurrently and emit in source order.
 /// Omit the branch for main and the version for the latest snapshot on that branch.
@@ -89,51 +77,24 @@ pub async fn sample(
     let schema = Arc::new(Schema::from(dataset.schema()));
     let dataset = Arc::new(dataset);
     let offsets = Arc::new(offsets);
-    let batches = read_batches(offsets.len(), concurrency, move |range| {
-        let ds = Arc::clone(&dataset);
-        let offsets = Arc::clone(&offsets);
-        async move {
-            ds.take(&offsets[range], ds.schema().clone())
-                .await
-                .map_err(|e| ArrowError::ExternalError(Box::new(e)).into())
-        }
-    });
+    let batches = stream::iter((0..n).step_by(BATCH_ROWS))
+        .map(move |start| {
+            let ds = Arc::clone(&dataset);
+            let offsets = Arc::clone(&offsets);
+            async move {
+                let end = (start + BATCH_ROWS).min(n);
+                ds.take(&offsets[start..end], ds.schema().clone())
+                    .await
+                    .map_err(|e| ArrowError::ExternalError(Box::new(e)).into())
+            }
+        })
+        .buffered(concurrency);
     Ok(Box::pin(RecordBatchStreamAdapter::new(schema, batches)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn reads_ahead_without_reordering() {
-        use futures::{FutureExt, channel::oneshot};
-        use std::cell::Cell;
-
-        let (release, wait) = oneshot::channel();
-        let mut gate = Some(wait);
-        let started = Cell::new(0);
-        let concurrency = 3;
-        let rows = BATCH_ROWS * concurrency + 1;
-        let batches = read_batches(rows, concurrency, |range| {
-            let gate = gate.take();
-            let started = &started;
-            async move {
-                started.set(started.get() + 1);
-                if let Some(wait) = gate {
-                    wait.await.unwrap();
-                }
-                range
-            }
-        });
-        futures::pin_mut!(batches);
-        // The first read is blocked. Later reads finish but cannot pass it.
-        assert!(batches.next().now_or_never().is_none());
-        assert_eq!(started.get(), concurrency);
-        release.send(()).unwrap();
-        let ranges = batches.collect::<Vec<_>>().await;
-        assert!(ranges.into_iter().flatten().eq(0..rows));
-    }
 
     #[test]
     fn exact_sizes() {

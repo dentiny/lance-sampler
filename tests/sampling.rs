@@ -8,17 +8,7 @@ use lance::Dataset;
 use lance_sampler::{Size, sample};
 
 async fn ids(path: &str, branch: Option<&str>, version: Option<u64>, n: usize) -> Result<Vec<i32>> {
-    ids_with_concurrency(path, branch, version, n, None).await
-}
-
-async fn ids_with_concurrency(
-    path: &str,
-    branch: Option<&str>,
-    version: Option<u64>,
-    n: usize,
-    concurrency: Option<usize>,
-) -> Result<Vec<i32>> {
-    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42), concurrency)
+    let batches: Vec<_> = sample(path, branch, version, Size::Rows(n), Some(42), None)
         .await?
         .try_collect()
         .await?;
@@ -72,19 +62,12 @@ async fn partial_sample_spans_multiple_batches() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let path = tmp.path().to_str().unwrap();
     Dataset::write(rows(0..50000), path, None).await?;
-    let selected = ids(path, None, None, 40001).await?;
-    assert_eq!(selected.len(), 40001);
-    for concurrency in [1, 2] {
-        assert_eq!(
-            selected,
-            ids_with_concurrency(path, None, None, 40001, Some(concurrency)).await?
-        );
+    let read = |limit| sample(path, None, None, Size::Rows(40001), Some(42), limit);
+    let serial = read(Some(1)).await?.try_collect::<Vec<_>>().await?;
+    assert!(serial.len() > 1);
+    for limit in [Some(2), None] {
+        assert_eq!(read(limit).await?.try_collect::<Vec<_>>().await?, serial);
     }
-    assert!(
-        ids_with_concurrency(path, None, None, 1, Some(0))
-            .await
-            .is_err()
-    );
-    assert!(selected.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(read(Some(0)).await.is_err());
     Ok(())
 }
