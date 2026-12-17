@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, ensure};
 use arrow_schema::{ArrowError, Schema};
 use datafusion_physical_plan::{SendableRecordBatchStream, stream::RecordBatchStreamAdapter};
-use futures::stream;
+use futures::{StreamExt, stream};
 use lance::dataset::builder::DatasetBuilder;
 use rand::{SeedableRng, rngs::StdRng, seq::index};
 
@@ -31,15 +31,23 @@ impl Size {
     }
 }
 
-/// Select distinct logical offsets, then read batches in source order.
+const BATCH_ROWS: usize = 8192;
+const DEFAULT_SAMPLE_CONCURRENCY: usize = 64;
+
+/// Select distinct logical offsets, then read concurrently and emit in source order.
 /// Omit the branch for main and the version for the latest snapshot on that branch.
+/// `sample_concurrency` limits concurrent partial-sample reads (default 64).
+/// Use 1 for serial reads. Full samples use Lance's scanner directly.
 pub async fn sample(
     source: &str,
     branch: Option<&str>,
     version: Option<u64>,
     size: Size,
     seed: Option<u64>,
+    sample_concurrency: Option<usize>,
 ) -> Result<SendableRecordBatchStream> {
+    let concurrency = sample_concurrency.unwrap_or(DEFAULT_SAMPLE_CONCURRENCY);
+    ensure!(concurrency > 0, "sample concurrency must be positive");
     let branch = branch.unwrap_or("main");
     let builder = DatasetBuilder::from_uri(source);
     let builder = match (branch, version) {
@@ -67,20 +75,20 @@ pub async fn sample(
     offsets.sort_unstable();
 
     let schema = Arc::new(Schema::from(dataset.schema()));
-    let batches = stream::try_unfold(
-        (dataset, offsets, 0usize),
-        |(ds, offsets, start)| async move {
-            if start == offsets.len() {
-                return Ok(None);
+    let dataset = Arc::new(dataset);
+    let offsets = Arc::new(offsets);
+    let batches = stream::iter((0..n).step_by(BATCH_ROWS))
+        .map(move |start| {
+            let ds = Arc::clone(&dataset);
+            let offsets = Arc::clone(&offsets);
+            async move {
+                let end = (start + BATCH_ROWS).min(n);
+                ds.take(&offsets[start..end], ds.schema().clone())
+                    .await
+                    .map_err(|e| ArrowError::ExternalError(Box::new(e)).into())
             }
-            let end = (start + 8192).min(offsets.len());
-            let batch = ds
-                .take(&offsets[start..end], ds.schema().clone())
-                .await
-                .map_err(|e| ArrowError::ExternalError(Box::new(e)))?;
-            Ok(Some((batch, (ds, offsets, end))))
-        },
-    );
+        })
+        .buffered(concurrency);
     Ok(Box::pin(RecordBatchStreamAdapter::new(schema, batches)))
 }
 

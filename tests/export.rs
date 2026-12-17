@@ -32,7 +32,7 @@ async fn writes_new_datasets_only() -> Result<()> {
         ("historical", vec!["--version", "1", "--percent", "1"], 1),
         (
             "multiple-batches",
-            vec!["--rows", "9000", "--seed", "7"],
+            vec!["--rows", "9000", "--seed", "7", "--sample-concurrency", "2"],
             9000,
         ),
         ("empty", vec!["--rows", "0"], 0),
@@ -56,6 +56,7 @@ async fn writes_new_datasets_only() -> Result<()> {
         vec![],
         vec!["--rows", "1", "--percent", "2"],
         vec!["--rows", "10001"],
+        vec!["--rows", "1", "--sample-concurrency", "0"],
         vec!["--percent", "101"],
         vec!["--percent", "1.5"],
     ] {

@@ -24,6 +24,9 @@ order, with its own version history and no copied indexes.
 - Pass `--seed` to repeat a selection with the same build and snapshot.
 
 Partial samples keep the selected offsets in memory and read up to 8,192 rows
-per batch. A full sample scans the dataset directly.
+per batch. `--sample-concurrency` limits the number of in-flight batch reads
+(default 64). Set it to 1 for serial reads or lower it to reduce memory use
+for wide rows. Results stay in source order. Full samples use a direct scan
+and ignore the batch concurrency limit.
 
 Run `cargo test --locked` to exercise the library and CLI against temporary Lance datasets.

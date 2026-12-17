@@ -25,6 +25,9 @@ struct Args {
     /// Repeat a selection on the same snapshot.
     #[arg(long)]
     seed: Option<u64>,
+    /// Maximum concurrent batch reads for partial samples (default 64, use 1 for serial).
+    #[arg(long)]
+    sample_concurrency: Option<std::num::NonZeroUsize>,
 }
 
 #[tokio::main]
@@ -41,6 +44,7 @@ async fn main() -> Result<()> {
         args.version,
         size,
         args.seed,
+        args.sample_concurrency.map(|n| n.get()),
     )
     .await?;
     let output = InsertBuilder::new(args.destination.as_str())
